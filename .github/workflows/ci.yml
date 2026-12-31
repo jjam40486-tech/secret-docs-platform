@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  # 1) 빌드 + 테스트
+  backend-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 의존성 설치
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: 테스트 실행
+        working-directory: backend
+        run: pytest -q
+
+  # 2) 테스트 통과 시에만 도커 이미지 빌드 → GHCR 푸시
+  build-and-push:
+    needs: backend-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # 저장소 이름을 소문자로 변환 (GHCR 태그는 소문자만 허용)
+      - name: 이미지 이름 준비
+        id: repo
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: GHCR 로그인
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 백엔드 이미지 빌드·푸시
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: ghcr.io/${{ steps.repo.outputs.name }}/backend:latest
+
+      - name: 프론트엔드 이미지 빌드·푸시
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: ghcr.io/${{ steps.repo.outputs.name }}/frontend:latest

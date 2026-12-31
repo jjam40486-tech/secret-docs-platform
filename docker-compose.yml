@@ -1,0 +1,66 @@
+services:
+  # ── DB: PostgreSQL ──
+  db:
+    image: postgres:16-alpine
+    container_name: sdp-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # DB가 완전히 준비됐는지 확인 (backend가 너무 일찍 떠서 연결 실패하는 것 방지)
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ── BE: FastAPI + Uvicorn ──
+  backend:
+    build: ./backend
+    container_name: sdp-backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET}
+      AES_KEY: ${AES_KEY}
+      LOG_HMAC_KEY: ${LOG_HMAC_KEY}
+    volumes:
+      - ./backend:/app          # 개발 중 코드 수정 즉시 반영 (최종 제출 시 제거 가능)
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      db:
+        condition: service_healthy   # DB가 healthy 된 뒤에 backend 시작
+    expose:
+      - "8000"                  # 호스트에 직접 열지 않음 (nginx 뒤에만 노출)
+    restart: unless-stopped
+
+  # ── FE: React (Vite dev server) ──
+  frontend:
+    build: ./frontend
+    container_name: sdp-frontend
+    volumes:
+      - ./frontend:/app         # 코드 수정 즉시 반영
+      - /app/node_modules       # 컨테이너 안 node_modules 보존
+    depends_on:
+      - backend
+    expose:
+      - "3000"
+    restart: unless-stopped
+
+  # ── 입구: nginx (리버스 프록시 + 방화벽 역할) ──
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: sdp-nginx
+    ports:
+      - "80:80"                 # 바깥 요청은 전부 여기로만 들어옴
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    restart: unless-stopped
+
+volumes:
+  db-data:
