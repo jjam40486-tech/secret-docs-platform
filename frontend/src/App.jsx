@@ -7,7 +7,7 @@ export default function App() {
     // 같은 주소(nginx)로 /api 요청 → nginx가 백엔드로 전달
     fetch('/api/health')
       .then((r) => r.json())
-      .then((d) => setStatus(`백엔드 연결됨 (status: ${d.status}, DB: ${d.db})`))
+      .then(() => setStatus('이상없음.'))
       .catch(() => setStatus('백엔드 연결 실패 — 컨테이너 상태 확인 필요'))
   }, [])
 
